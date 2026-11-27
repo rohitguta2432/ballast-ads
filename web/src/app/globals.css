@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+/*
+ * Ballast light theme, after "Theme Pour · Tactile" (uberdesigner):
+ * frosted-glass cards over drifting light fields, Geist + Geist Mono,
+ * dot-matrix numerals, ink base, warm orange with blue and teal accents.
+ */
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-dot: var(--font-doto);
+
+  --color-paper: #f6f3ee;
+  --color-ink: #17140f;
+  --color-ink-2: #4a443b;
+  --color-muted: #7a7266;
+  --color-line: rgb(23 20 15 / 0.08);
+  --color-orange: #ef5f1c;
+  --color-orange-soft: #fde7da;
+  --color-blue: #2f6be4;
+  --color-blue-soft: #e1eafc;
+  --color-teal: #0e9a8d;
+  --color-teal-soft: #d8f1ee;
+  --color-amber: #b9790a;
+  --color-amber-soft: #fbefd5;
+  --color-red: #cf4436;
+  --color-red-soft: #fbe1de;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+}
+
+/* Drifting light fields behind everything */
+.fields {
+  position: fixed;
+  inset: -20vmax;
+  z-index: 0;
+  pointer-events: none;
+  filter: blur(70px) saturate(1.15);
+  opacity: 0.75;
+}
+.fields span {
+  position: absolute;
+  border-radius: 9999px;
+  mix-blend-mode: multiply;
+  animation: drift 26s ease-in-out infinite alternate;
+}
+.fields span:nth-child(1) {
+  width: 46vmax;
+  height: 46vmax;
+  left: 8%;
+  top: 4%;
+  background: radial-gradient(circle at 40% 40%, #ffc7a6, transparent 65%);
+}
+.fields span:nth-child(2) {
+  width: 52vmax;
+  height: 52vmax;
+  right: 0%;
+  top: 12%;
+  background: radial-gradient(circle at 50% 50%, #c4d6fb, transparent 65%);
+  animation-duration: 32s;
+  animation-delay: -8s;
+}
+.fields span:nth-child(3) {
+  width: 44vmax;
+  height: 44vmax;
+  left: 30%;
+  bottom: -6%;
+  background: radial-gradient(circle at 50% 50%, #bfeae4, transparent 65%);
+  animation-duration: 29s;
+  animation-delay: -14s;
+}
+@keyframes drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4vmax, -3vmax, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-3vmax, 4vmax, 0) scale(0.96);
+  }
+}
+
+/* Faint dot grid, the tactile texture */
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgb(23 20 15 / 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+  mask-image: linear-gradient(to bottom, black, transparent 85%);
+}
+
+.glass {
+  background: rgb(255 255 255 / 0.62);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  border: 1px solid rgb(255 255 255 / 0.85);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.9) inset,
+    0 0 0 1px rgb(23 20 15 / 0.035),
+    0 18px 40px -22px rgb(23 20 15 / 0.28);
+}
+
+.dot-num {
+  font-family: var(--font-doto), var(--font-geist-mono), monospace;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Range input in brand colours */
+input[type="range"] {
+  accent-color: var(--color-orange);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.35s ease-out both;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(239 95 28 / 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgb(239 95 28 / 0);
+  }
+}
+.pulse {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fields span,
+  .rise,
+  .pulse {
+    animation: none;
+  }
+}
