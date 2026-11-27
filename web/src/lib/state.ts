@@ -1,10 +1,12 @@
 import "server-only";
 
+import { activeConnection, tokenHint } from "./connection";
 import { engine } from "./engine";
+import { loadLaunches } from "./launch-store";
 import type { MetaAdsClient } from "./meta/client";
 import { LiveMetaClient } from "./meta/live";
 import { SandboxAccount } from "./meta/sandbox";
-import type { EntityRow, Policy, RunReport } from "./types";
+import type { ConnectionInfo, EntityRow, Launch, Policy, RunReport } from "./types";
 
 interface BallastState {
   client: MetaAdsClient;
@@ -12,6 +14,8 @@ interface BallastState {
   seeding: Promise<void> | null;
   running: boolean;
   lastRun: RunReport | null;
+  launches: Launch[];
+  connection: ConnectionInfo;
 }
 
 const g = globalThis as unknown as { __ballast?: BallastState; __ballastLocks?: Map<string, Promise<unknown>> };
@@ -31,18 +35,33 @@ export function withAccountLock<T>(accountId: string, fn: () => Promise<T>): Pro
   return next;
 }
 
-export function isLive() {
-  return Boolean(process.env.META_ACCESS_TOKEN && process.env.META_AD_ACCOUNT_ID && process.env.BALLAST_MODE !== "sandbox");
-}
-
 export function getState(): BallastState {
   if (!g.__ballast) {
-    const client: MetaAdsClient = isLive()
-      ? new LiveMetaClient(process.env.META_ACCESS_TOKEN!, process.env.META_AD_ACCOUNT_ID!)
+    const live = activeConnection();
+    const client: MetaAdsClient = live
+      ? new LiveMetaClient(live.connection.token, live.connection.ad_account_id, {
+          accountName: live.connection.account_name,
+          currency: live.connection.currency,
+          goals: live.connection.goals,
+        })
       : new SandboxAccount();
-    g.__ballast = { client, seeded: false, seeding: null, running: false, lastRun: null };
+    const connection: ConnectionInfo = {
+      mode: client.mode,
+      source: live?.source ?? null,
+      account_id: client.accountId,
+      account_name: client.accountName,
+      currency: client.currency,
+      token_hint: live ? tokenHint(live.connection.token) : null,
+      goals: client.goals,
+    };
+    g.__ballast = { client, seeded: false, seeding: null, running: false, lastRun: null, launches: loadLaunches(client.accountId), connection };
   }
   return g.__ballast;
+}
+
+/** Drop the current client so the next request picks up a new connection. */
+export function resetState() {
+  g.__ballast = undefined;
 }
 
 export function sandbox(): SandboxAccount | null {

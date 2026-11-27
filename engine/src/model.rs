@@ -229,6 +229,11 @@ pub struct ProposalIn {
     /// Who proposed it, for example "llm:qwen3.5:9b" or "heuristic".
     #[serde(default)]
     pub source: Option<String>,
+    /// Opaque data the caller needs to carry out the change later, for example the exact
+    /// Meta MCP tool call (`{"tool": "...", "args": {...}}`) to run once a human approves.
+    /// The engine stores it with approvals and the audit log but never interprets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
 }
 
 impl ProposalIn {

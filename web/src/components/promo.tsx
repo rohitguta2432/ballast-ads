@@ -5,7 +5,7 @@
  * Every style is a pure function of time `t`, so frames are deterministic.
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Anchor, Check, Fingerprint, Hourglass, ShieldAlert, Sparkles, Zap } from "lucide-react";
+import { Anchor, Check, Fingerprint, Hourglass, Sparkles, Zap } from "lucide-react";
 
 const W = 1080;
 const H = 1350;
@@ -151,114 +151,71 @@ function Caption({ t, a, b, children }: { t: number; a: number; b: number; child
   );
 }
 
-type Row = {
-  at: number;
-  verdictAt: number;
-  verb: string;
-  detail: string;
-  name: string;
-  why: string;
-  verdict: "ran" | "ok" | "blocked";
-  reason: string;
-};
+const STEPS = ["Campaign", "Ad set", "Creative", "Ad"];
 
-const ROWS: Row[] = [
-  {
-    at: 3.9,
-    verdictAt: 4.6,
-    verb: "Pause ad set",
-    detail: "",
-    name: "Gift sets · Advantage+",
-    why: "Spend spike detected (z = 16.7), CPA $39",
-    verdict: "ran",
-    reason: "Pausing is always safe",
-  },
-  {
-    at: 4.9,
-    verdictAt: 5.6,
-    verb: "Raise budget",
-    detail: "$180 → $216",
-    name: "Broad · 25–54",
-    why: "ROAS 4.2x beats the 2.5x target",
-    verdict: "ok",
-    reason: "+20% is above the 15% auto step",
-  },
-  {
-    at: 5.9,
-    verdictAt: 6.6,
-    verb: "Raise budget",
-    detail: "$140 → $196",
-    name: "Lookalike 1% purchasers",
-    why: "Holiday demand looks strong",
-    verdict: "blocked",
-    reason: "+40% is past the 30% hard limit",
-  },
-];
-
-function Verdict({ v, scale }: { v: Row["verdict"]; scale: number }) {
-  const s: CSSProperties = { transform: `scale(${0.6 + 0.4 * scale})`, opacity: scale, transformOrigin: "left center" };
-  if (v === "ran")
-    return (
-      <Pill tone="teal" style={s}>
-        <Check size={22} strokeWidth={3} /> Ran
-      </Pill>
-    );
-  if (v === "ok")
-    return (
-      <Pill tone="amber" style={s}>
-        <Hourglass size={20} strokeWidth={2.6} /> Needs your OK
-      </Pill>
-    );
-  return (
-    <Pill tone="red" style={s}>
-      <ShieldAlert size={21} strokeWidth={2.6} /> Blocked
-    </Pill>
-  );
-}
-
-function SceneRun({ t }: { t: number }) {
+function SceneLaunch({ t }: { t: number }) {
   const v = win(t, 3.2, 8.6);
   if (v <= 0) return null;
+  const brief = p(t, 3.45, 0.4);
+  const ad = p(t, 4.25, 0.5);
+  const full = "Whisk a smooth, bright cup of ceremonial-grade matcha in two minutes. Kit ships in 2 days.";
+  const typed = Math.round(clamp((t - 4.5) / 1.1) * full.length);
+  const text = full.slice(0, typed);
   return (
     <div style={{ position: "absolute", left: 60, right: 60, top: 330, ...rise(v, 40) }}>
-      <div style={{ ...glass, padding: 40 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ fontSize: 30, fontWeight: 650, color: C.ink }}>Autopilot run</div>
-          <Pill tone="blue">
-            <Sparkles size={22} /> qwen3.5:9b · local
-          </Pill>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", ...rise(brief, 14) }}>
+        <Pill tone="blue">
+          <Sparkles size={22} /> AI wrote 3 drafts
+        </Pill>
+        <Pill tone="orange">Traffic · $25/day</Pill>
+        <Pill tone="teal">US, GB · 18–65</Pill>
+      </div>
+      <div style={{ ...glass, marginTop: 22, padding: 0, overflow: "hidden", borderRadius: 30, ...rise(ad, 30) }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "26px 30px 0" }}>
+          <span style={{ width: 58, height: 58, borderRadius: 99, background: C.orangeSoft, color: C.orange, display: "grid", placeItems: "center", fontSize: 28, fontWeight: 700 }}>
+            S
+          </span>
+          <div>
+            <div style={{ fontSize: 27, fontWeight: 650, color: C.ink }}>Sunrise Tea Co.</div>
+            <div style={{ fontSize: 21, color: C.muted }}>Sponsored</div>
+          </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 20, marginTop: 30 }}>
-          {ROWS.map((r) => {
-            const rv = p(t, r.at, 0.45);
-            const vv = p(t, r.verdictAt, 0.35);
-            return (
-              <div key={r.name} style={{ background: "rgba(255,255,255,.75)", borderRadius: 24, padding: "24px 28px", ...rise(rv, 20) }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 16, minHeight: 50 }}>
-                  <div style={{ width: 230 }}>{vv > 0.01 && <Verdict v={r.verdict} scale={vv} />}</div>
-                  <div style={{ fontSize: 31, fontWeight: 650, color: C.ink }}>{r.verb}</div>
-                  {r.detail && <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 28, color: C.ink2 }}>{r.detail}</div>}
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, fontSize: 24, color: C.muted }}>
-                  <span>
-                    {r.name} · “{r.why}”
-                  </span>
-                </div>
-                <div
-                  style={{
-                    marginTop: 8,
-                    fontSize: 23,
-                    fontWeight: 550,
-                    color: r.verdict === "ran" ? C.teal : r.verdict === "ok" ? C.amber : C.red,
-                    opacity: vv,
-                  }}
-                >
-                  {r.reason}
-                </div>
-              </div>
-            );
-          })}
+        <div style={{ padding: "18px 30px 22px", fontSize: 27, lineHeight: 1.35, color: C.ink, minHeight: 92 }}>
+          {text}
+          {typed < full.length && <span style={{ display: "inline-block", width: 3, height: 28, background: C.orange, marginLeft: 3, verticalAlign: "-4px" }} />}
         </div>
+        <div
+          style={{
+            height: 250,
+            background: `linear-gradient(135deg, #e3f1dc, #f7f3e6 55%, ${C.orangeSoft})`,
+            display: "grid",
+            placeItems: "center",
+            fontSize: 46,
+            fontWeight: 700,
+            letterSpacing: "-0.03em",
+            color: "#3f6b3a",
+          }}
+        >
+          Sunrise Matcha Kit
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 30px", background: "#f0f2f5" }}>
+          <div>
+            <div style={{ fontSize: 19, color: C.muted, letterSpacing: "0.04em" }}>SUNRISETEA.COM</div>
+            <div style={{ fontSize: 27, fontWeight: 700, color: C.ink }}>Whisk your way to calm</div>
+          </div>
+          <span style={{ background: "#e4e6eb", borderRadius: 10, padding: "12px 22px", fontSize: 24, fontWeight: 650, color: C.ink }}>Shop now</span>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 12, marginTop: 24, flexWrap: "wrap", alignItems: "center" }}>
+        {STEPS.map((label, i) => {
+          const sv = p(t, 6.3 + i * 0.35, 0.3);
+          return (
+            <Pill key={label} tone="teal" style={{ opacity: sv, transform: `scale(${0.7 + 0.3 * sv})` }}>
+              <Check size={22} strokeWidth={3} /> {label}
+            </Pill>
+          );
+        })}
+        <span style={{ fontSize: 24, color: C.ink2, fontWeight: 600, marginLeft: 8, opacity: p(t, 7.8, 0.3) }}>created on Meta · paused · $0 spent</span>
       </div>
     </div>
   );
@@ -278,14 +235,14 @@ function SceneApprove({ t }: { t: number }) {
   return (
     <div style={{ position: "absolute", left: 60, right: 60, top: 420, ...rise(v, 40) }}>
       <div style={{ ...glass, padding: 44 }}>
-        <div style={{ fontSize: 25, color: C.muted }}>Prospecting · Broad · 25–54</div>
+        <div style={{ fontSize: 25, color: C.muted }}>Sunrise Matcha Kit · Traffic campaign</div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 18, marginTop: 8 }}>
-          <span style={{ fontSize: 46, fontWeight: 700, color: C.ink, letterSpacing: "-0.02em" }}>Raise budget</span>
-          <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 38, color: C.ink2 }}>$180 → $216</span>
-          <Pill tone="amber">+20%</Pill>
+          <span style={{ fontSize: 46, fontWeight: 700, color: C.ink, letterSpacing: "-0.02em" }}>Turn on</span>
+          <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 38, color: C.ink2 }}>$25/day</span>
+          <Pill tone="amber">starts spend</Pill>
         </div>
-        <div style={{ marginTop: 16, fontSize: 27, color: C.ink2, lineHeight: 1.35 }}>
-          “CPA $15 and ROAS 4.2x, well past target. Scale it.”
+        <div style={{ marginTop: 16, fontSize: 27, color: C.ink2, lineHeight: 1.35, display: "flex", gap: 10, alignItems: "center" }}>
+          <Hourglass size={24} color={C.amber} /> Turning spend on needs a human.
         </div>
         <div style={{ display: "flex", gap: 18, marginTop: 32 }}>
           <div
@@ -305,7 +262,7 @@ function SceneApprove({ t }: { t: number }) {
               boxShadow: "0 20px 30px -18px rgba(14,154,141,.9)",
             }}
           >
-            <Check size={30} strokeWidth={3} /> {done > 0.5 ? "Approved · sent to Meta" : "Approve"}
+            <Check size={30} strokeWidth={3} /> {done > 0.5 ? "Live on Meta" : "Approve"}
           </div>
           <div
             style={{
@@ -329,7 +286,7 @@ function SceneApprove({ t }: { t: number }) {
       </div>
       <div style={{ ...glass, marginTop: 26, padding: "26px 34px", borderRadius: 26, ...rise(audit, 20) }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontSize: 27, color: C.ink, fontWeight: 600 }}>Approved budget change on Broad · 25–54</div>
+          <div style={{ fontSize: 27, color: C.ink, fontWeight: 600 }}>Approved activation · Sunrise Matcha Kit</div>
           <Pill tone="teal">
             <Fingerprint size={22} /> Verified
           </Pill>
@@ -429,7 +386,7 @@ export function Promo({ initialT }: { initialT: number }) {
         <div style={{ position: "absolute", left: 60, top: 44, display: "flex", alignItems: "center", gap: 16, opacity: p(t, 2.6, 0.5) * (1 - outro) }}>
           <Logo size={52} />
           <span style={{ fontSize: 34, fontWeight: 700, color: C.ink, letterSpacing: "-0.02em" }}>Ballast</span>
-          <span style={{ fontSize: 24, color: C.muted, marginLeft: 6 }}>guardrails for AI-run Meta ads</span>
+          <span style={{ fontSize: 24, color: C.muted, marginLeft: 6 }}>run Meta ads with AI, safely</span>
         </div>
 
         {/* persistent footer */}
@@ -469,9 +426,9 @@ export function Promo({ initialT }: { initialT: number }) {
               <Logo size={104} />
             </div>
             <div style={{ marginTop: 54, fontSize: 92, lineHeight: 1.02, fontWeight: 700, letterSpacing: "-0.04em", color: C.ink, ...rise(p(t, 0.45, 0.6), 30) }}>
-              Your AI runs
+              Run Meta ads
               <br />
-              your Meta ads.
+              with AI.
             </div>
             <div style={{ marginTop: 22, fontSize: 92, lineHeight: 1.02, fontWeight: 700, letterSpacing: "-0.04em", color: C.orange, ...rise(p(t, 1.25, 0.6), 30) }}>
               Ballast keeps it
@@ -487,14 +444,14 @@ export function Promo({ initialT }: { initialT: number }) {
         )}
 
         <Caption t={t} a={3.25} b={8.6}>
-          AI proposes.
+          Describe it. AI writes the ad.
           <br />
-          <span style={{ color: C.orange }}>Guardrails decide.</span>
+          <span style={{ color: C.orange }}>Created on Meta, paused.</span>
         </Caption>
-        <SceneRun t={t} />
+        <SceneLaunch t={t} />
 
         <Caption t={t} a={8.6} b={11.6}>
-          Big moves wait for you.
+          Spend starts only with your OK.
           <br />
           <span style={{ color: C.teal }}>Every decision hash-chained.</span>
         </Caption>
@@ -513,7 +470,7 @@ export function Promo({ initialT }: { initialT: number }) {
                 <Logo size={120} />
               </div>
               <div style={{ marginTop: 34, fontSize: 104, fontWeight: 750, letterSpacing: "-0.045em", color: C.ink }}>Ballast</div>
-              <div style={{ marginTop: 10, fontSize: 36, color: C.ink2 }}>Guardrails for AI-run Meta ads</div>
+              <div style={{ marginTop: 10, fontSize: 36, color: C.ink2 }}>Run Meta ads with AI, safely</div>
               <div
                 style={{
                   ...glass,

@@ -230,7 +230,9 @@ impl Engine {
                 }
                 match d.verdict {
                     Verdict::Allow => {
-                        let budget = (p.kind == ActionKind::SetBudget).then_some(p.new_budget).flatten();
+                        // New budgets (a budget change, or a new campaign/ad set with a budget) count
+                        // against the cap straight away, so the next proposal in line sees them.
+                        let budget = matches!(p.kind, ActionKind::SetBudget | ActionKind::Create).then_some(p.new_budget).flatten();
                         let edited = is_significant(p.kind).then_some(now);
                         let (prev_budget, prev_last_edit) = self.store.set_entity(&p.account_id, &p.entity_id, budget, edited);
                         self.reservations.lock().insert(
@@ -295,6 +297,11 @@ impl Engine {
     pub fn record_executed(&self, e: &ExecutedIn, now: i64) -> Result<(), String> {
         let reservation = e.proposal_id.and_then(|id| self.reservations.lock().remove(&id));
         match (e.ok, reservation) {
+            // A create was reserved under a placeholder id; move its budget to the real id Meta returned.
+            (true, Some(r)) if r.entity_id != e.entity_id => {
+                self.store.set_entity(&r.account_id, &r.entity_id, Some(0.0), None);
+                self.store.mark_executed(&e.account_id, &e.entity_id, e.new_budget, is_significant(e.kind), now);
+            }
             // Confirm the final values (idempotent if the reservation already applied them).
             (true, _) => self.store.mark_executed(&e.account_id, &e.entity_id, e.new_budget, is_significant(e.kind), now),
             // The write failed: give back the budget and cooldown the decision reserved.

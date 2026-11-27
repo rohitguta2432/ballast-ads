@@ -32,6 +32,7 @@ fn proposal(entity: &str, cur: f64, new: f64) -> ProposalIn {
         new_status: None,
         rationale: None,
         source: None,
+        payload: None,
     }
 }
 
@@ -218,6 +219,7 @@ fn engine_records_decisions_queues_approvals_and_applies_execution() {
             new_status: None,
             rationale: Some("ROAS strong".into()),
             source: Some("test".into()),
+            payload: None,
         },
         ProposalIn {
             account_id: "act_1".into(),
@@ -229,6 +231,7 @@ fn engine_records_decisions_queues_approvals_and_applies_execution() {
             new_status: None,
             rationale: None,
             source: None,
+            payload: None,
         },
     ];
     let out = engine.decide_batch(&proposals, true, "test", NOW);
@@ -390,4 +393,73 @@ fn approvals_are_scoped_to_their_account() {
     let id = out[0].approval_id.unwrap();
     assert!(engine.resolve_approval(id, false, "intruder", NOW, Some("act_other")).unwrap().is_none());
     assert!(engine.resolve_approval(id, false, "owner", NOW, Some("act_1")).unwrap().is_some());
+}
+
+#[test]
+fn creating_with_a_budget_reserves_it_under_a_placeholder_then_moves_it() {
+    let engine = Engine::new(AuditLog::in_memory());
+    let mut p = autopilot("act_1");
+    p.daily_spend_cap = 300.0;
+    engine.set_policy("act_1", p, "test", NOW).unwrap();
+    engine.store.set_entity("act_1", "existing", Some(200.0), None);
+
+    let create = |id: &str, budget: f64| ProposalIn {
+        account_id: "act_1".into(),
+        entity_id: id.into(),
+        entity_name: Some("Launch".into()),
+        kind: ActionKind::Create,
+        current_budget: None,
+        new_budget: Some(budget),
+        new_status: None,
+        rationale: None,
+        source: None,
+        payload: Some(json!({ "tool": "ads_create_ad_set", "args": { "daily_budget": (budget * 100.0) as i64 } })),
+    };
+    let batch = [create("new:adset:a", 80.0), create("new:adset:b", 80.0)];
+    let out = engine.decide_batch(&batch, true, "test", NOW);
+    assert_eq!(out[0].verdict, Verdict::Allow, "200 + 80 fits under 300");
+    assert_eq!(out[1].verdict, Verdict::Deny, "the first create's budget is already counted");
+    assert_eq!(engine.store.account_total("act_1"), 280.0);
+
+    engine
+        .record_executed(
+            &ExecutedIn {
+                proposal_id: out[0].proposal_id,
+                account_id: "act_1".into(),
+                entity_id: "120330000001".into(),
+                kind: ActionKind::Create,
+                new_budget: Some(80.0),
+                new_status: None,
+                ok: true,
+                detail: None,
+                actor: None,
+            },
+            NOW,
+        )
+        .unwrap();
+    assert_eq!(engine.store.account_total("act_1"), 280.0, "budget moved, not doubled");
+    assert_eq!(engine.store.view("act_1", "120330000001", NOW).daily_budget, 80.0);
+}
+
+#[test]
+fn approvals_keep_the_payload_needed_to_execute_later() {
+    let engine = Engine::new(AuditLog::in_memory());
+    engine.set_policy("act_1", autopilot("act_1"), "test", NOW).unwrap();
+    let activate = ProposalIn {
+        account_id: "act_1".into(),
+        entity_id: "c1".into(),
+        entity_name: None,
+        kind: ActionKind::Activate,
+        current_budget: None,
+        new_budget: None,
+        new_status: None,
+        rationale: None,
+        source: None,
+        payload: Some(json!({ "tool": "ads_activate_entity", "args": { "entity_id": "c1" } })),
+    };
+    let batch = [activate];
+    let out = engine.decide_batch(&batch, true, "test", NOW);
+    assert_eq!(out[0].verdict, Verdict::NeedsApproval);
+    let pending = engine.approvals.list(Some("act_1"), true);
+    assert_eq!(pending[0].proposal.payload.as_ref().unwrap()["tool"], "ads_activate_entity");
 }

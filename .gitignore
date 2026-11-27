@@ -16,3 +16,7 @@ web/.env.*.local
 .DS_Store
 .idea/
 .vscode/
+
+# Local connection (Meta token) and launches. Never commit.
+web/.ballast/
+.ballast/

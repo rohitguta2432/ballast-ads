@@ -1,7 +1,7 @@
 import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 
-import type { AdEntity, Goals, SignalOut } from "../types";
-import type { EntityChange, MetaAdsClient } from "./client";
+import type { AdEntity, Goals, MetaAdAccount, MetaPage, SignalOut } from "../types";
+import { findRows, minorUnitFactor, type EntityChange, type MetaAdsClient } from "./client";
 
 export const META_MCP_URL = process.env.META_MCP_URL ?? "https://mcp.facebook.com/ads";
 
@@ -24,46 +24,30 @@ export class LiveMetaClient implements MetaAdsClient {
   constructor(
     private readonly token: string,
     readonly accountId: string,
+    opts: { accountName?: string; currency?: string; goals?: Goals } = {},
   ) {
-    this.accountName = process.env.META_ACCOUNT_NAME ?? accountId;
-    this.currency = process.env.META_CURRENCY ?? "USD";
-    this.goals = {
-      target_cpa: Number(process.env.BALLAST_TARGET_CPA ?? 30),
-      target_roas: Number(process.env.BALLAST_TARGET_ROAS ?? 2.5),
-    };
+    this.accountName = opts.accountName || accountId;
+    this.currency = opts.currency || "USD";
+    this.goals = opts.goals ?? { target_cpa: 30, target_roas: 2.5 };
   }
 
-  private async withClient<T>(fn: (c: MCPClient) => Promise<T>): Promise<T> {
-    const client = await createMCPClient({
-      transport: {
-        type: "http",
-        url: META_MCP_URL,
-        headers: { Authorization: `Bearer ${this.token}` },
-        redirect: "error",
-      },
-      clientName: "ballast",
-    });
-    try {
-      return await fn(client);
-    } finally {
-      await client.close();
-    }
+  private call(name: string, args: Record<string, unknown>): Promise<unknown> {
+    return callMetaTool(this.token, name, args);
   }
 
-  private async call(name: string, args: Record<string, unknown>): Promise<unknown> {
-    return this.withClient(async (c) => {
-      const res = await c.callTool({ name, arguments: args });
-      if ("isError" in res && res.isError) {
-        throw new Error(`${name} failed: ${textOf(res)}`);
-      }
-      if ("structuredContent" in res && res.structuredContent) return res.structuredContent;
-      const text = textOf(res);
-      try {
-        return JSON.parse(text);
-      } catch {
-        return text;
-      }
-    });
+  callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    return this.call(name, args);
+  }
+
+  listTools() {
+    return withMetaClient(this.token, async (c) => (await c.listTools()).tools.map((t) => ({ name: t.name, description: t.description })));
+  }
+
+  async listPages(): Promise<MetaPage[]> {
+    const raw = await this.call("ads_get_ad_account_pages", { ad_account_id: this.accountId });
+    return findRows(raw)
+      .map((r) => ({ id: String(r.id ?? r.page_id ?? ""), name: String(r.name ?? r.page_name ?? r.id ?? "") }))
+      .filter((p) => p.id);
   }
 
   async listEntities(): Promise<AdEntity[]> {
@@ -76,7 +60,10 @@ export class LiveMetaClient implements MetaAdsClient {
       date_preset: "today",
     };
     const raw = await this.call("ads_get_ad_entities", args);
-    return findRows(raw).map(normaliseEntity).filter((e): e is AdEntity => e !== null);
+    const factor = minorUnitFactor(this.currency);
+    return findRows(raw)
+      .map((r) => normaliseEntity(r, factor))
+      .filter((e): e is AdEntity => e !== null);
   }
 
   async updateEntity(id: string, change: EntityChange) {
@@ -84,7 +71,7 @@ export class LiveMetaClient implements MetaAdsClient {
       await this.call("ads_activate_entity", { entity_id: id });
     }
     const fields: Record<string, unknown> = {};
-    if (change.daily_budget !== undefined) fields.daily_budget = Math.round(change.daily_budget * 100);
+    if (change.daily_budget !== undefined) fields.daily_budget = Math.round(change.daily_budget * minorUnitFactor(this.currency));
     if (change.status === "paused") fields.status = "PAUSED";
     if (Object.keys(fields).length > 0) {
       await this.call("ads_update_entity", { entity_id: id, ...fields });
@@ -115,23 +102,73 @@ export class LiveMetaClient implements MetaAdsClient {
   }
 }
 
+async function withMetaClient<T>(token: string, fn: (c: MCPClient) => Promise<T>): Promise<T> {
+  const client = await createMCPClient({
+    transport: {
+      type: "http",
+      url: META_MCP_URL,
+      headers: { Authorization: `Bearer ${token}` },
+      redirect: "error",
+    },
+    clientName: "ballast",
+  });
+  try {
+    return await fn(client);
+  } finally {
+    await client.close();
+  }
+}
+
+export async function callMetaTool(token: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+  return withMetaClient(token, async (c) => {
+    const res = await c.callTool({ name, arguments: args });
+    if ("isError" in res && res.isError) {
+      throw new Error(`${name} failed: ${textOf(res)}`);
+    }
+    if ("structuredContent" in res && res.structuredContent) return res.structuredContent;
+    const text = textOf(res);
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  });
+}
+
+/** Used by the Account page before anything is saved: does this token work, and which ad accounts can it see? */
+export async function probeToken(token: string): Promise<{ tools: number; accounts: MetaAdAccount[] }> {
+  return withMetaClient(token, async (c) => {
+    const tools = (await c.listTools()).tools;
+    const res = await c.callTool({ name: "ads_get_ad_accounts", arguments: {} });
+    if ("isError" in res && res.isError) throw new Error(`ads_get_ad_accounts failed: ${textOf(res)}`);
+    let raw: unknown = "structuredContent" in res && res.structuredContent ? res.structuredContent : textOf(res);
+    if (typeof raw === "string") {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        /* keep text */
+      }
+    }
+    const accounts = findRows(raw)
+      .map((r) => {
+        const rawId = String(r.id ?? r.account_id ?? r.ad_account_id ?? "");
+        return {
+          id: rawId && !rawId.startsWith("act_") ? `act_${rawId}` : rawId,
+          name: String(r.name ?? r.account_name ?? rawId),
+          currency: String(r.currency ?? "USD"),
+        };
+      })
+      .filter((a) => a.id);
+    return { tools: tools.length, accounts };
+  });
+}
+
 function textOf(res: unknown): string {
   const content = (res as { content?: Array<{ type: string; text?: string }> }).content ?? [];
   return content
     .filter((c) => c.type === "text")
     .map((c) => c.text ?? "")
     .join("\n");
-}
-
-function findRows(raw: unknown): Record<string, unknown>[] {
-  if (Array.isArray(raw)) return raw as Record<string, unknown>[];
-  if (raw && typeof raw === "object") {
-    for (const key of ["data", "entities", "adsets", "results", "items"]) {
-      const v = (raw as Record<string, unknown>)[key];
-      if (Array.isArray(v)) return v as Record<string, unknown>[];
-    }
-  }
-  return [];
 }
 
 function num(v: unknown): number {
@@ -145,7 +182,7 @@ function actionValue(list: unknown, type: string): number {
   return hit ? num((hit as { value?: unknown }).value) : 0;
 }
 
-function normaliseEntity(r: Record<string, unknown>): AdEntity | null {
+function normaliseEntity(r: Record<string, unknown>, factor: number): AdEntity | null {
   const id = r.id ?? r.adset_id ?? r.entity_id;
   if (!id) return null;
   const insights = (Array.isArray((r.insights as { data?: unknown[] })?.data) ? (r.insights as { data: unknown[] }).data[0] : r.insights ?? r) as Record<string, unknown>;
@@ -156,7 +193,7 @@ function normaliseEntity(r: Record<string, unknown>): AdEntity | null {
     name: String(r.name ?? id),
     campaign: String(r.campaign_name ?? (r.campaign as { name?: string })?.name ?? ""),
     status: status === "ACTIVE" ? "active" : "paused",
-    daily_budget: num(r.daily_budget) / 100,
+    daily_budget: num(r.daily_budget) / factor,
     spend_today: num(insights?.spend),
     impressions_today: num(insights?.impressions),
     clicks_today: num(insights?.clicks),

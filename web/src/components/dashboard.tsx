@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Anchor,
   ArrowRight,
   Check,
   Clock,
-  Cpu,
   Fingerprint,
   Hourglass,
   Loader2,
@@ -20,16 +18,10 @@ import {
 
 import type { ActionKind, Approval, AuditEntry, DashboardState, EntityRow, EntityStatus, Mode, OfflineState, Policy, RunReport, RunStep } from "@/lib/types";
 
+import { Offline, Shell, TopBar, api } from "./chrome";
 import { Badge, Button, Card, Meter, RangeField, Segmented, Stat, Toggle, VerdictBadge, ago, compact, cx, money } from "./ui";
 
 type State = DashboardState | OfflineState;
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { "content-type": "application/json" }, cache: "no-store" });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `Request failed (${res.status})`);
-  return body as T;
-}
 
 function changeText(kind: ActionKind, cur: number | undefined, next: number | undefined, status: EntityStatus | undefined, currency: string) {
   if (kind === "set_budget" && next !== undefined) {
@@ -148,7 +140,7 @@ export function Dashboard() {
 
   return (
     <Shell>
-      <TopBar state={s} />
+      <TopBar state={s} active="/" />
 
       <section className="glass rise mt-6 overflow-hidden rounded-[28px] p-6 sm:p-8">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
@@ -254,39 +246,6 @@ export function Dashboard() {
         </div>
       )}
     </Shell>
-  );
-}
-
-function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto w-full max-w-[1320px] px-4 pt-5 sm:px-6 lg:px-8">{children}</main>;
-}
-
-function TopBar({ state }: { state: DashboardState }) {
-  return (
-    <nav className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2.5">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-ink text-white shadow-sm">
-          <Anchor className="h-[18px] w-[18px]" />
-        </span>
-        <span className="text-[18px] font-semibold tracking-tight">Ballast</span>
-        <span className="hidden text-[13px] text-muted sm:inline">guardrails for AI-run Meta ads</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="glass inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium">
-          <span className={cx("h-2 w-2 rounded-full", state.account.mode === "live" ? "bg-teal" : "bg-amber")} />
-          {state.account.name}
-          <span className="text-muted">· {state.account.mode === "live" ? "Live Meta account" : "Sandbox account"}</span>
-        </span>
-        <span className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium" title="Planner model">
-          <Sparkles className="h-3.5 w-3.5 text-blue" />
-          {state.ai.provider === "none" ? "Rules planner" : state.ai.model}
-        </span>
-        <span className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium" title="Rust guardrail engine">
-          <Cpu className="h-3.5 w-3.5 text-teal" />
-          Engine online
-        </span>
-      </div>
-    </nav>
   );
 }
 
@@ -644,18 +603,5 @@ function Audit({ entries, verify }: { entries: AuditEntry[]; verify: DashboardSt
         ))}
       </ol>
     </Card>
-  );
-}
-
-function Offline({ state }: { state: OfflineState }) {
-  return (
-    <Shell>
-      <div className="mx-auto mt-[12vh] max-w-lg">
-        <Card title="Start the guardrail engine" subtitle={`The dashboard can't reach the Rust engine at ${state.engineUrl}.`}>
-          <pre className="mono overflow-x-auto rounded-xl bg-ink px-4 py-3 text-[13px] text-white">cd engine && cargo run --release</pre>
-          <p className="mt-3 text-[13px] text-muted">This page retries every few seconds.</p>
-        </Card>
-      </div>
-    </Shell>
   );
 }

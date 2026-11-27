@@ -57,6 +57,18 @@ pub fn router(state: AppState, token: Option<String>) -> Router {
 }
 
 async fn require_token(State(token): State<Option<Arc<str>>>, req: Request, next: Next) -> Response {
+    // Bodies must be JSON. A browser can only send a cross-site "simple" request as text/plain,
+    // form or multipart, so this keeps web pages from driving the engine even without a token.
+    if req.method() != axum::http::Method::GET {
+        let json = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.to_ascii_lowercase().starts_with("application/json"));
+        if !json {
+            return ApiError(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send Content-Type: application/json".into()).into_response();
+        }
+    }
     if let Some(expected) = token {
         let ok = req
             .headers()

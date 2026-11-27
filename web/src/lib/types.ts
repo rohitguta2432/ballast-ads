@@ -31,7 +31,13 @@ export interface ProposalIn {
   new_status?: EntityStatus;
   rationale?: string;
   source?: string;
+  /** What to run once approved: a Meta MCP tool call, or a launch to create. */
+  payload?: ProposalPayload;
 }
+
+export type ProposalPayload =
+  | { type: "tool"; tool: string; args: Record<string, unknown>; launch_id?: string }
+  | { type: "launch"; launch_id: string };
 
 export interface DecisionOut {
   index: number;
@@ -187,6 +193,83 @@ export interface DashboardState {
   stats: EngineStats;
   ai: AiStatus;
   lastRun: RunReport | null;
+  launches: Launch[];
+  connection: ConnectionInfo;
+}
+
+// ---------- launching new ads ----------
+
+export type Objective = "OUTCOME_TRAFFIC" | "OUTCOME_SALES" | "OUTCOME_AWARENESS";
+export type CallToAction = "SHOP_NOW" | "LEARN_MORE" | "SIGN_UP" | "ORDER_NOW" | "GET_OFFER" | "BOOK_NOW";
+
+export interface LaunchBrief {
+  product: string;
+  url: string;
+  about: string;
+  objective: Objective;
+  daily_budget: number;
+  countries: string[];
+  age_min: number;
+  age_max: number;
+  image_url: string;
+  page_id: string;
+  page_name: string;
+  /** Required for the Sales objective (conversion optimisation). */
+  pixel_id?: string;
+}
+
+export interface AdDraft {
+  primary_text: string;
+  headline: string;
+  description: string;
+  call_to_action: CallToAction;
+}
+
+export interface LaunchStep {
+  tool: string;
+  label: string;
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
+export type LaunchStatus = "needs_approval" | "blocked" | "created" | "failed" | "activation_pending" | "active" | "activation_blocked";
+
+export interface Launch {
+  id: string;
+  created_at: number;
+  brief: LaunchBrief;
+  draft: AdDraft;
+  status: LaunchStatus;
+  reasons: Reason[];
+  steps: LaunchStep[];
+  campaign_id?: string;
+  adset_id?: string;
+  creative_id?: string;
+  ad_id?: string;
+  approval_id?: number | null;
+}
+
+export interface MetaAdAccount {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+export interface MetaPage {
+  id: string;
+  name: string;
+}
+
+export interface ConnectionInfo {
+  mode: "sandbox" | "live";
+  /** Where the live connection comes from: environment variables or the Account page. */
+  source: "env" | "saved" | null;
+  account_id: string;
+  account_name: string;
+  currency: string;
+  token_hint: string | null;
+  goals: Goals;
 }
 
 export interface OfflineState {

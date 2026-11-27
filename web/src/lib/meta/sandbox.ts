@@ -1,5 +1,26 @@
-import type { AdEntity, Goals, SignalOut } from "../types";
+import type { AdEntity, EntityStatus, Goals, MetaPage, SignalOut } from "../types";
 import type { EntityChange, MetaAdsClient } from "./client";
+
+const SANDBOX_PAGE: MetaPage = { id: "100200300400", name: "Northwind Coffee" };
+const OBJECTIVES = new Set(["OUTCOME_TRAFFIC", "OUTCOME_SALES", "OUTCOME_AWARENESS", "OUTCOME_LEADS", "OUTCOME_ENGAGEMENT", "OUTCOME_APP_PROMOTION"]);
+
+/** Tools the sandbox speaks, named and shaped like Meta's Ads MCP server. */
+const SANDBOX_TOOLS = [
+  { name: "ads_get_ad_accounts", description: "List ad accounts" },
+  { name: "ads_get_ad_account_pages", description: "List Pages an ad account can use" },
+  { name: "ads_get_ad_entities", description: "List ad sets with today's insights" },
+  { name: "ads_create_campaign", description: "Create a campaign (paused)" },
+  { name: "ads_create_ad_set", description: "Create an ad set (paused)" },
+  { name: "ads_create_creative", description: "Create an ad creative" },
+  { name: "ads_create_ad", description: "Create an ad (paused)" },
+  { name: "ads_update_entity", description: "Update status or budget" },
+  { name: "ads_activate_entity", description: "Activate a campaign, ad set or ad (starts spend)" },
+];
+
+class SandboxToolError extends Error {}
+const need = (cond: unknown, msg: string) => {
+  if (!cond) throw new SandboxToolError(msg);
+};
 
 /** Small seeded PRNG so the demo account behaves the same on every run. */
 function mulberry32(seed: number) {
@@ -44,6 +65,10 @@ export class SandboxAccount implements MetaAdsClient {
   private entities: SimEntity[];
   private pending: SignalOut[] = [];
   private hour = 0;
+  private idSeq = 120330000001;
+  private campaigns = new Map<string, { id: string; name: string; objective: string; status: EntityStatus; adsets: string[] }>();
+  private creatives = new Map<string, { id: string; name: string; page_id: string; link: string }>();
+  private ads = new Map<string, { id: string; name: string; adset_id: string; creative_id: string; status: EntityStatus }>();
   simTime: number;
 
   constructor() {
@@ -99,6 +124,122 @@ export class SandboxAccount implements MetaAdsClient {
     }
     this.pending.push(this.signalFor(e, 0, 0, 0, 0));
     return { ok: true, detail: `${e.name}: ${parts.join(", ")}` };
+  }
+
+  async listTools() {
+    return SANDBOX_TOOLS;
+  }
+
+  async listPages(): Promise<MetaPage[]> {
+    return [SANDBOX_PAGE];
+  }
+
+  /**
+   * Meta Ads MCP tool calls, simulated. Arguments follow the Marketing API field names
+   * (budgets in minor units, PAUSED/ACTIVE statuses) and are validated like Meta would.
+   */
+  async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    switch (name) {
+      case "ads_get_ad_accounts":
+        return { data: [{ id: this.accountId, name: this.accountName, currency: this.currency }] };
+      case "ads_get_ad_account_pages":
+        return { data: [SANDBOX_PAGE] };
+      case "ads_get_ad_entities":
+        return { data: await this.listEntities() };
+      case "ads_create_campaign": {
+        need(str(args.name), "name is required");
+        need(OBJECTIVES.has(str(args.objective)), `objective must be one of ${[...OBJECTIVES].join(", ")}`);
+        need(Array.isArray(args.special_ad_categories), "special_ad_categories is required (use [] for none)");
+        const id = String(this.idSeq++);
+        this.campaigns.set(id, { id, name: str(args.name), objective: str(args.objective), status: "paused", adsets: [] });
+        return { id };
+      }
+      case "ads_create_ad_set": {
+        const campaign = this.campaigns.get(str(args.campaign_id));
+        need(campaign, `campaign ${str(args.campaign_id)} not found`);
+        need(str(args.name), "name is required");
+        const cents = Number(args.daily_budget);
+        need(Number.isInteger(cents) && cents >= 100, "daily_budget must be an integer in minor units, at least 100");
+        const targeting = args.targeting as { geo_locations?: { countries?: string[] }; age_min?: number; age_max?: number } | undefined;
+        need(targeting?.geo_locations?.countries?.length, "targeting.geo_locations.countries is required");
+        need(str(args.optimization_goal) && str(args.billing_event), "optimization_goal and billing_event are required");
+        if (campaign!.objective === "OUTCOME_SALES") {
+          need((args.promoted_object as { pixel_id?: string } | undefined)?.pixel_id, "Sales campaigns need promoted_object.pixel_id");
+        }
+        const id = String(this.idSeq++);
+        const r = this.rand;
+        const e: SimEntity = {
+          id,
+          name: str(args.name),
+          campaign: campaign!.name,
+          status: "paused",
+          daily_budget: cents / 100,
+          spend_today: 0,
+          impressions_today: 0,
+          clicks_today: 0,
+          conversions_today: 0,
+          revenue_today: 0,
+          in_learning: true,
+          learningHoursLeft: 24,
+          spikeHoursLeft: 0,
+          trueCpa: 20 + r() * 16,
+          aov: 70,
+          cpm: 9 + r() * 4,
+          ctr: 0.01 + r() * 0.008,
+        };
+        this.entities.push(e);
+        campaign!.adsets.push(id);
+        this.pending.push(this.signalFor(e, 0, 0, 0, 0));
+        return { id };
+      }
+      case "ads_create_creative": {
+        const spec = args.object_story_spec as { page_id?: string; link_data?: { link?: string; message?: string } } | undefined;
+        need(spec?.page_id === SANDBOX_PAGE.id, `object_story_spec.page_id must be a Page this account can use (${SANDBOX_PAGE.id})`);
+        need(/^https?:\/\//.test(spec?.link_data?.link ?? ""), "object_story_spec.link_data.link must be an http(s) URL");
+        need(spec?.link_data?.message, "object_story_spec.link_data.message (primary text) is required");
+        const id = String(this.idSeq++);
+        this.creatives.set(id, { id, name: str(args.name), page_id: spec!.page_id!, link: spec!.link_data!.link! });
+        return { id };
+      }
+      case "ads_create_ad": {
+        need(this.entities.some((e) => e.id === str(args.adset_id)), `ad set ${str(args.adset_id)} not found`);
+        const creativeId = str((args.creative as { creative_id?: string } | undefined)?.creative_id);
+        need(this.creatives.has(creativeId), `creative ${creativeId} not found`);
+        const id = String(this.idSeq++);
+        this.ads.set(id, { id, name: str(args.name), adset_id: str(args.adset_id), creative_id: creativeId, status: "paused" });
+        return { id };
+      }
+      case "ads_activate_entity": {
+        const id = str(args.entity_id);
+        const campaign = this.campaigns.get(id);
+        if (campaign) {
+          campaign.status = "active";
+          for (const a of campaign.adsets) await this.updateEntity(a, { status: "active" });
+          for (const ad of this.ads.values()) if (campaign.adsets.includes(ad.adset_id)) ad.status = "active";
+          return { id, status: "ACTIVE" };
+        }
+        if (this.entities.some((e) => e.id === id)) {
+          await this.updateEntity(id, { status: "active" });
+          return { id, status: "ACTIVE" };
+        }
+        const ad = this.ads.get(id);
+        need(ad, `entity ${id} not found`);
+        ad!.status = "active";
+        return { id, status: "ACTIVE" };
+      }
+      case "ads_update_entity": {
+        const change: EntityChange = {};
+        if (args.daily_budget !== undefined) change.daily_budget = Number(args.daily_budget) / 100;
+        if (args.status === "PAUSED") change.status = "paused";
+        if (args.status === "ACTIVE") change.status = "active";
+        const r = await this.updateEntity(str(args.entity_id), change);
+        need(r.ok, r.detail);
+        return { id: str(args.entity_id), success: true };
+      }
+      default:
+        throw new SandboxToolError(`Unknown tool ${name}`);
+    }
   }
 
   async collectSignals(): Promise<SignalOut[]> {

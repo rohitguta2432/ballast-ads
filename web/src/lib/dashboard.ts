@@ -2,8 +2,27 @@ import "server-only";
 
 import { aiStatus } from "./agent/model";
 import { ENGINE_URL, EngineOfflineError, engine } from "./engine";
-import { ensureSeeded, flushSignals, getState, loadRows } from "./state";
-import type { DashboardState, OfflineState } from "./types";
+import { saveLaunches } from "./launch-store";
+import { ensureSeeded, flushSignals, getState, loadRows, withAccountLock } from "./state";
+import type { DashboardState, Launch, OfflineState } from "./types";
+
+/**
+ * A launch waiting on an approval the engine no longer has (resolved elsewhere, or the engine
+ * restarted and its in-memory queue is gone) falls back to a state the user can act on again.
+ */
+function reconcileLaunches(accountId: string, launches: Launch[], pendingIds: Set<number>) {
+  let changed = false;
+  for (const l of launches) {
+    if (!l.approval_id || pendingIds.has(l.approval_id)) continue;
+    if (l.status === "activation_pending") l.status = "created";
+    else if (l.status === "needs_approval") l.status = "blocked";
+    else continue;
+    l.approval_id = null;
+    l.reasons = [{ code: "approval_gone", message: "That approval is no longer pending. Try again." }];
+    changed = true;
+  }
+  if (changed) saveLaunches(accountId, launches);
+}
 
 export async function buildDashboard(): Promise<DashboardState | OfflineState> {
   const s = getState();
@@ -19,6 +38,11 @@ export async function buildDashboard(): Promise<DashboardState | OfflineState> {
       engine.stats(),
       aiStatus(),
     ]);
+    // Under the account lock with a fresh read, so an approval being executed right now isn't mistaken for a lost one.
+    await withAccountLock(accountId, async () => {
+      const pending = await engine.approvals(accountId);
+      reconcileLaunches(accountId, s.launches, new Set(pending.map((a) => a.id)));
+    });
     const totals = rows.reduce(
       (t, r) => ({
         // Paused ad sets count too, so turning one back on can never break the cap.
@@ -48,6 +72,8 @@ export async function buildDashboard(): Promise<DashboardState | OfflineState> {
       stats,
       ai,
       lastRun: s.lastRun,
+      launches: s.launches,
+      connection: s.connection,
     };
   } catch (err) {
     if (err instanceof EngineOfflineError) {
