@@ -37,14 +37,14 @@ fn proposal(entity: &str, cur: f64, new: f64) -> ProposalIn {
 
 #[test]
 fn small_budget_step_is_allowed_in_autopilot() {
-    let d = decide(&rules(), 500.0, &EntityView { daily_budget: 100.0, ..Default::default() }, &budget(100.0, 110.0));
+    let d = decide(&rules(), 500.0, &EntityView { known: true, daily_budget: 100.0, ..Default::default() }, &budget(100.0, 110.0));
     assert_eq!(d.verdict, Verdict::Allow);
     assert_eq!(d.reasons, 0);
 }
 
 #[test]
 fn medium_step_needs_approval_and_large_step_is_blocked() {
-    let v = EntityView { daily_budget: 100.0, ..Default::default() };
+    let v = EntityView { known: true, daily_budget: 100.0, ..Default::default() };
     let mid = decide(&rules(), 500.0, &v, &budget(100.0, 125.0));
     assert_eq!(mid.verdict, Verdict::NeedsApproval);
     assert!(mid.reasons & reason::BUDGET_STEP_REVIEW != 0);
@@ -56,7 +56,7 @@ fn medium_step_needs_approval_and_large_step_is_blocked() {
 
 #[test]
 fn account_cap_and_entity_cap_block_increases() {
-    let v = EntityView { daily_budget: 400.0, ..Default::default() };
+    let v = EntityView { known: true, daily_budget: 400.0, ..Default::default() };
     // 1990 total + 40 increase passes the 2000 cap
     let d = decide(&rules(), 1990.0, &v, &budget(400.0, 440.0));
     assert!(d.reasons & reason::ACCOUNT_DAILY_CAP != 0);
@@ -68,7 +68,7 @@ fn account_cap_and_entity_cap_block_increases() {
 
 #[test]
 fn decreases_never_hit_the_spend_cap() {
-    let v = EntityView { daily_budget: 400.0, ..Default::default() };
+    let v = EntityView { known: true, daily_budget: 400.0, ..Default::default() };
     let d = decide(&rules(), 5000.0, &v, &budget(400.0, 360.0));
     assert_eq!(d.reasons & reason::ACCOUNT_DAILY_CAP, 0);
     assert_eq!(d.verdict, Verdict::Allow);
@@ -76,12 +76,12 @@ fn decreases_never_hit_the_spend_cap() {
 
 #[test]
 fn learning_phase_and_cooldown_hold_significant_edits() {
-    let learning = EntityView { daily_budget: 100.0, in_learning: true, ..Default::default() };
+    let learning = EntityView { known: true, daily_budget: 100.0, in_learning: true, ..Default::default() };
     let d = decide(&rules(), 500.0, &learning, &budget(100.0, 105.0));
     assert_eq!(d.verdict, Verdict::NeedsApproval);
     assert!(d.reasons & reason::LEARNING_PHASE != 0);
 
-    let recent = EntityView { daily_budget: 100.0, last_edit_ts: NOW - 3600, ..Default::default() };
+    let recent = EntityView { known: true, daily_budget: 100.0, last_edit_ts: NOW - 3600, ..Default::default() };
     let d = decide(&rules(), 500.0, &recent, &budget(100.0, 105.0));
     assert!(d.reasons & reason::EDIT_COOLDOWN != 0);
 }
@@ -108,7 +108,7 @@ fn modes_change_what_runs_unattended() {
     p.mode = Mode::Assist;
     let r = p.compile();
     assert_eq!(decide(&r, 0.0, &EntityView::default(), &pause).verdict, Verdict::Allow);
-    let v = EntityView { daily_budget: 100.0, ..Default::default() };
+    let v = EntityView { known: true, daily_budget: 100.0, ..Default::default() };
     assert_eq!(decide(&r, 0.0, &v, &budget(100.0, 105.0)).verdict, Verdict::NeedsApproval);
 }
 
@@ -116,7 +116,7 @@ fn modes_change_what_runs_unattended() {
 fn disallowed_action_and_invalid_values_are_denied() {
     let mut p = Policy::default_for("act_1");
     p.allowed_actions = vec![ActionKind::SetStatus];
-    let d = decide(&p.compile(), 0.0, &EntityView { daily_budget: 100.0, ..Default::default() }, &budget(100.0, 101.0));
+    let d = decide(&p.compile(), 0.0, &EntityView { known: true, daily_budget: 100.0, ..Default::default() }, &budget(100.0, 101.0));
     assert!(d.reasons & reason::ACTION_NOT_ALLOWED != 0);
     assert_eq!(d.verdict, Verdict::Deny);
 
@@ -205,6 +205,8 @@ fn audit_log_persists_and_reloads() {
 fn engine_records_decisions_queues_approvals_and_applies_execution() {
     let engine = Engine::new(AuditLog::in_memory());
     engine.set_policy("act_1", autopilot("act_1"), "test", NOW).unwrap();
+    engine.store.set_entity("act_1", "as_1", Some(100.0), None);
+    engine.store.set_entity("act_1", "as_2", Some(100.0), None);
     let proposals = vec![
         ProposalIn {
             account_id: "act_1".into(),
@@ -236,10 +238,10 @@ fn engine_records_decisions_queues_approvals_and_applies_execution() {
     assert_eq!(engine.audit.len(), 3);
 
     let approval_id = out[1].approval_id.unwrap();
-    let a = engine.resolve_approval(approval_id, true, "rohit", NOW).unwrap().unwrap();
+    let a = engine.resolve_approval(approval_id, true, "rohit", NOW, Some("act_1")).unwrap().unwrap();
     assert_eq!(a.proposal.entity_id, "as_2");
     assert_eq!(engine.approvals.pending_count(), 0);
-    assert!(engine.resolve_approval(approval_id, true, "rohit", NOW).unwrap().is_none(), "cannot approve twice");
+    assert!(engine.resolve_approval(approval_id, true, "rohit", NOW, Some("act_1")).unwrap().is_none(), "cannot approve twice");
 
     engine.record_executed(
         &ExecutedIn {
@@ -366,4 +368,26 @@ fn restart_restores_guardrails_and_cooldowns_from_the_audit_log() {
     assert_eq!(v.daily_budget, 110.0);
     assert_eq!(v.last_edit_ts, NOW, "cooldown survives the restart");
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn unknown_entity_budget_needs_review_whatever_the_caller_claims() {
+    // Caller claims the budget is already 500, so "500 -> 520" would look like +4%.
+    let d = decide(&rules(), 0.0, &EntityView::default(), &budget(500.0, 520.0));
+    assert_eq!(d.verdict, Verdict::Deny, "520 is above the 500 per-entity cap");
+    let d = decide(&rules(), 0.0, &EntityView::default(), &budget(100.0, 104.0));
+    assert_eq!(d.verdict, Verdict::NeedsApproval);
+    assert!(d.reasons & reason::BUDGET_STEP_REVIEW != 0);
+}
+
+#[test]
+fn approvals_are_scoped_to_their_account() {
+    let engine = Engine::new(AuditLog::in_memory());
+    engine.set_policy("act_1", autopilot("act_1"), "test", NOW).unwrap();
+    engine.store.set_entity("act_1", "a", Some(100.0), None);
+    let batch = [proposal("a", 100.0, 125.0)];
+    let out = engine.decide_batch(&batch, true, "test", NOW);
+    let id = out[0].approval_id.unwrap();
+    assert!(engine.resolve_approval(id, false, "intruder", NOW, Some("act_other")).unwrap().is_none());
+    assert!(engine.resolve_approval(id, false, "owner", NOW, Some("act_1")).unwrap().is_some());
 }

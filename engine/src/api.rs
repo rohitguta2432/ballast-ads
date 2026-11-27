@@ -171,11 +171,15 @@ async fn list_approvals(State(e): State<AppState>, Query(q): Query<AccountQuery>
 struct ResolveIn {
     #[serde(default)]
     actor: Option<String>,
+    /// When set, the approval must belong to this account.
+    #[serde(default)]
+    account_id: Option<String>,
 }
 
 async fn resolve(e: AppState, id: u64, approve: bool, body: Option<Json<ResolveIn>>) -> Result<Response, ApiError> {
-    let actor = body.and_then(|Json(b)| b.actor).unwrap_or_else(|| "user".into());
-    match e.resolve_approval(id, approve, &actor, now_secs()).map_err(server_error)? {
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let actor = body.actor.unwrap_or_else(|| "user".into());
+    match e.resolve_approval(id, approve, &actor, now_secs(), body.account_id.as_deref()).map_err(server_error)? {
         Some(a) => Ok(Json(a).into_response()),
         None => Err(ApiError(StatusCode::NOT_FOUND, format!("no pending approval {id}"))),
     }

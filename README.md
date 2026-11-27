@@ -61,7 +61,7 @@ Ballast is the layer between the agent and the account that handles those.
 | `anomaly_hold` | needs OK | Budget increase while spend is spiking |
 | `observe_mode` / `assist_mode` | needs OK | Mode keeps the change for a human |
 
-Pausing is always allowed in Assist and Autopilot. Accounts nobody configured fail closed in **Observe** mode. The engine uses its own view of the current budget, not the caller's, so a stale proposal can't sneak past the step limit.
+Pausing is always allowed in Assist and Autopilot. Accounts nobody configured fail closed in **Observe** mode. The engine only trusts its own view of the current budget: a stale or forged `current_budget` from the caller is ignored, and a budget for an ad set the engine has never seen always needs review.
 
 ## Benchmarks
 
@@ -111,6 +111,8 @@ WEB=http://localhost:3000 scripts/e2e.sh
 | `BALLAST_AUDIT_PATH` | engine | `data/audit.jsonl` | Audit log file (`memory` for none) |
 | `BALLAST_ENGINE_TOKEN` | engine + web | unset | Require `Authorization: Bearer` on every `/v1` route. Set it whenever the engine is reachable beyond localhost |
 | `ENGINE_URL` | web | `http://127.0.0.1:8787` | Where the dashboard finds the engine |
+| `BALLAST_ALLOWED_HOSTS` | web | localhost only | Comma-separated hosts the dashboard answers to (blocks DNS rebinding) |
+| `BALLAST_TRUST_PROXY=1` | web | unset | Trust `x-forwarded-host` behind your own reverse proxy |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | web | `http://127.0.0.1:11434`, `qwen3.5:9b` | Local planner |
 | `AI_GATEWAY_API_KEY`, `BALLAST_MODEL` | web | unset, `anthropic/claude-sonnet-5-5` | Use Vercel AI Gateway instead |
 | `BALLAST_PLANNER=rules` | web | unset | Force the deterministic planner |
@@ -147,7 +149,7 @@ engine/   Rust guardrail engine (axum, tokio, rayon, parking_lot, sha2)
   src/engine.rs     reservations, approvals, replay
   src/bin/bench.rs  in-process benchmark
   src/bin/loadgen.rs HTTP load generator
-  tests/            18 integration tests
+  tests/            20 integration tests
 web/      Next.js 16 dashboard + AI planner (AI SDK 7, @ai-sdk/mcp)
   src/lib/agent/    planner, rules fallback
   src/lib/meta/     sandbox account, live Meta Ads MCP client

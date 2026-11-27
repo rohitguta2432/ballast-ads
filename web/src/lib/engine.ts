@@ -78,8 +78,10 @@ export const engine = {
     }),
   approvals: (accountId: string) =>
     call<{ approvals: Approval[] }>(`/v1/approvals?account_id=${encodeURIComponent(accountId)}`).then((r) => r.approvals),
-  approve: (id: number, actor: string) => post<Approval>(`/v1/approvals/${id}/approve`, { actor }),
-  reject: (id: number, actor: string) => post<Approval>(`/v1/approvals/${id}/reject`, { actor }),
+  approve: (id: number, accountId: string, actor: string) =>
+    post<Approval>(`/v1/approvals/${id}/approve`, { actor, account_id: accountId }),
+  reject: (id: number, accountId: string, actor: string) =>
+    post<Approval>(`/v1/approvals/${id}/reject`, { actor, account_id: accountId }),
   audit: (accountId: string, limit = 30) =>
     call<{ entries: AuditEntry[] }>(`/v1/audit?account_id=${encodeURIComponent(accountId)}&limit=${limit}`).then((r) => r.entries),
   verify: () => call<VerifyReport>("/v1/audit/verify"),

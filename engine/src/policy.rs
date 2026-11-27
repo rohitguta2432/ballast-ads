@@ -80,14 +80,10 @@ pub fn decide(rules: &Rules, account_total_budget: f64, entity: &EntityView, p: 
             } else if !new.is_finite() || new < 0.0 {
                 r |= INVALID;
             } else {
-                // The engine's own view of the budget wins: a caller's value may be stale.
-                let cur = if is_create {
-                    0.0
-                } else if entity.known || !p.current_budget.is_finite() {
-                    entity.daily_budget
-                } else {
-                    p.current_budget
-                };
+                // Only the engine's own view of the budget counts. A caller's value may be stale or
+                // forged, so for an entity the engine has never seen the baseline is zero and any
+                // budget needs review (and counts fully against the account cap).
+                let cur = if is_create || !entity.known { 0.0 } else { entity.daily_budget };
                 if !is_create {
                     if cur > 0.0 {
                         let pct = (new - cur).abs() / cur * 100.0;

@@ -21,7 +21,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/approvals/[id]"
 
   try {
     if (parsed.data.action === "reject") {
-      return NextResponse.json({ approval: await engine.reject(id, "you"), executed: false });
+      // Scoped to this dashboard's account; the engine refuses ids from other accounts.
+      return NextResponse.json({ approval: await engine.reject(id, accountId, "you"), executed: false });
     }
 
     // Same lock as autopilot runs: the re-check, the Meta write and the record happen together.
@@ -46,7 +47,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/approvals/[id]"
         return NextResponse.json({ error: `Can't run this any more: ${recheck.reasons.map((r) => r.message).join(" ")}` }, { status: 409 });
       }
 
-      const approval = await engine.approve(id, "you");
+      const approval = await engine.approve(id, accountId, "you");
       let result: { ok: boolean; detail: string };
       try {
         result = await s.client.updateEntity(p.entity_id, { daily_budget: p.new_budget, status: p.new_status });

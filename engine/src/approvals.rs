@@ -63,9 +63,12 @@ impl Approvals {
     }
 
     /// Resolve a pending approval. Returns None if it doesn't exist or was already resolved.
-    pub fn resolve(&self, id: u64, approve: bool, actor: &str, now: i64) -> Option<Approval> {
+    /// With `account_id`, only an approval belonging to that account can be resolved.
+    pub fn resolve(&self, id: u64, approve: bool, actor: &str, now: i64, account_id: Option<&str>) -> Option<Approval> {
         let mut items = self.items.lock();
-        let a = items.iter_mut().find(|a| a.id == id && a.status == ApprovalStatus::Pending)?;
+        let a = items.iter_mut().find(|a| {
+            a.id == id && a.status == ApprovalStatus::Pending && account_id.is_none_or(|acc| a.proposal.account_id == acc)
+        })?;
         a.status = if approve { ApprovalStatus::Approved } else { ApprovalStatus::Rejected };
         a.resolved_by = Some(actor.to_string());
         a.resolved_ts = Some(now);

@@ -261,8 +261,15 @@ impl Engine {
         out
     }
 
-    pub fn resolve_approval(&self, id: u64, approve: bool, actor: &str, now: i64) -> Result<Option<Approval>, String> {
-        let Some(a) = self.approvals.resolve(id, approve, actor, now) else {
+    pub fn resolve_approval(
+        &self,
+        id: u64,
+        approve: bool,
+        actor: &str,
+        now: i64,
+        account_id: Option<&str>,
+    ) -> Result<Option<Approval>, String> {
+        let Some(a) = self.approvals.resolve(id, approve, actor, now, account_id) else {
             return Ok(None);
         };
         let name = a.proposal.entity_name.clone().unwrap_or_else(|| a.proposal.entity_id.clone());
