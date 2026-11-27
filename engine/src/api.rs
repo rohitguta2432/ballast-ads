@@ -56,7 +56,30 @@ pub fn router(state: AppState, token: Option<String>) -> Router {
         .with_state(state)
 }
 
+/// Host names the engine answers to. Defaults to loopback; extend with BALLAST_ALLOWED_HOSTS
+/// (comma-separated, host or host:port) when the dashboard reaches it by another name.
+fn host_allowed(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    let name = host.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(host.as_str(), |(n, _)| n);
+    if matches!(name, "localhost" | "127.0.0.1" | "[::1]") {
+        return true;
+    }
+    std::env::var("BALLAST_ALLOWED_HOSTS")
+        .map(|list| list.split(',').map(|h| h.trim().to_ascii_lowercase()).any(|h| !h.is_empty() && (h == host || h == name)))
+        .unwrap_or(false)
+}
+
 async fn require_token(State(token): State<Option<Arc<str>>>, req: Request, next: Next) -> Response {
+    // DNS rebinding: a hostile domain that resolves to 127.0.0.1 still sends its own Host header.
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !host_allowed(host) {
+        return ApiError(StatusCode::FORBIDDEN, "unknown host; set BALLAST_ALLOWED_HOSTS".into()).into_response();
+    }
+    // Only server-side callers belong here. Browsers always send Origin on cross-origin and
+    // state-changing requests; the dashboard's server-side fetches send none.
+    if req.headers().contains_key(header::ORIGIN) {
+        return ApiError(StatusCode::FORBIDDEN, "browser requests are not accepted; call the engine from a server".into()).into_response();
+    }
     // Bodies must be JSON. A browser can only send a cross-site "simple" request as text/plain,
     // form or multipart, so this keeps web pages from driving the engine even without a token.
     if req.method() != axum::http::Method::GET {

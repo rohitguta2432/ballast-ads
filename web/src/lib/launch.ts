@@ -135,7 +135,8 @@ Audience: people aged ${brief.age_min}-${brief.age_max} in ${brief.countries.joi
         instructions: `You write Meta (Facebook and Instagram) feed ads for small businesses.
 Write exactly 3 different ad variants as a JSON array, and nothing else.
 Each item: {"primary_text": string (max 125 characters, plain sentences), "headline": string (max 40), "description": string (max 30), "call_to_action": one of ${CTAS.join(", ")}}.
-Rules: only claim what the brief says; no prices, discounts or guarantees unless given; no ALL CAPS; at most one emoji per variant;
+Rules: write only about the product named in the brief, and name it or its category in every headline or primary text;
+only claim what the brief says; no prices, discounts or guarantees unless given; no ALL CAPS; at most one emoji per variant;
 never address personal attributes (health, finances, religion, age, etc.) as Meta's ad policy forbids it.`,
         prompt,
         temperature: 0.7,

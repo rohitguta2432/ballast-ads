@@ -127,7 +127,7 @@ WEB=http://localhost:3000 scripts/e2e-launch.sh   # launch: AI drafts, create pa
 | `BALLAST_AUDIT_PATH` | engine | `data/audit.jsonl` | Audit log file (`memory` for none) |
 | `BALLAST_ENGINE_TOKEN` | engine + web | unset | Require `Authorization: Bearer` on every `/v1` route. Set it whenever the engine is reachable beyond localhost |
 | `ENGINE_URL` | web | `http://127.0.0.1:8787` | Where the dashboard finds the engine |
-| `BALLAST_ALLOWED_HOSTS` | web | localhost only | Comma-separated hosts the dashboard answers to (blocks DNS rebinding) |
+| `BALLAST_ALLOWED_HOSTS` | engine + web | localhost only | Comma-separated hosts each server answers to (blocks DNS rebinding). The engine also refuses any request carrying a browser `Origin` header |
 | `BALLAST_TRUST_PROXY=1` | web | unset | Trust `x-forwarded-host` behind your own reverse proxy |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | web | `http://127.0.0.1:11434`, `qwen3.5:9b` | Local planner |
 | `AI_GATEWAY_API_KEY`, `BALLAST_MODEL` | web | unset, `anthropic/claude-sonnet-5-5` | Use Vercel AI Gateway instead |
